@@ -66,7 +66,7 @@ The user runs a single Docker command (or a provided start script). A browser op
 - **Backend**: FastAPI (Python), managed as a `uv` project
 - **Database**: SQLite, single file at `db/finally.db`, volume-mounted for persistence
 - **Real-time data**: Server-Sent Events (SSE) — simpler than WebSockets, one-way server→client push, works everywhere
-- **AI integration**: LiteLLM → OpenRouter (Cerebras for fast inference), with structured outputs for trade execution
+- **AI integration**: Anthropic Python SDK → Claude API (`claude-opus-5-5`), with structured outputs for trade execution
 - **Market data**: Environment-variable driven — simulator by default, real data via Massive API if key provided
 
 ### Why These Choices
@@ -121,8 +121,8 @@ finally/
 ## 5. Environment Variables
 
 ```bash
-# Required: OpenRouter API key for LLM chat functionality
-OPENROUTER_API_KEY=your-openrouter-api-key-here
+# Required: Anthropic API key for LLM chat functionality (Claude Opus 5.5)
+ANTHROPIC_API_KEY=your-anthropic-api-key-here
 
 # Optional: Massive (Polygon.io) API key for real market data
 # If not set, the built-in market simulator is used (recommended for most users)
@@ -281,9 +281,9 @@ All tables include a `user_id` column defaulting to `"default"`. This is hardcod
 
 ## 9. LLM Integration
 
-When writing code to make calls to LLMs, use cerebras-inference skill to use LiteLLM via OpenRouter to the `openrouter/openai/gpt-oss-120b` model with Cerebras as the inference provider. Structured Outputs should be used to interpret the results.
+When writing code to make calls to LLMs, use the claude-inference skill to call the `claude-opus-5-5` model directly through the Claude API with the official `anthropic` Python SDK. Structured Outputs should be used to interpret the results.
 
-There is an OPENROUTER_API_KEY in the .env file in the project root.
+There is an ANTHROPIC_API_KEY in the .env file in the project root.
 
 ### How It Works
 
@@ -292,11 +292,11 @@ When the user sends a chat message, the backend:
 1. Loads the user's current portfolio context (cash, positions with P&L, watchlist with live prices, total portfolio value)
 2. Loads recent conversation history from the `chat_messages` table
 3. Constructs a prompt with a system message, portfolio context, conversation history, and the user's new message
-4. Calls the LLM via LiteLLM → OpenRouter, requesting structured output, using the cerebras-inference skill
+4. Calls the LLM via the Claude API (`claude-opus-5-5`, low effort), requesting structured output, using the claude-inference skill
 5. Parses the complete structured JSON response
 6. Auto-executes any trades or watchlist changes specified in the response
 7. Stores the message and executed actions in `chat_messages`
-8. Returns the complete JSON response to the frontend (no token-by-token streaming — Cerebras inference is fast enough that a loading indicator is sufficient)
+8. Returns the complete JSON response to the frontend (no token-by-token streaming — at low effort the response is quick enough that a loading indicator is sufficient)
 
 ### Structured Output Schema
 
@@ -339,7 +339,7 @@ The LLM should be prompted as "FinAlly, an AI trading assistant" with instructio
 
 ### LLM Mock Mode
 
-When `LLM_MOCK=true`, the backend returns deterministic mock responses instead of calling OpenRouter. This enables:
+When `LLM_MOCK=true`, the backend returns deterministic mock responses instead of calling the Claude API. This enables:
 - Fast, free, reproducible E2E tests
 - Development without an API key
 - CI/CD pipelines
@@ -454,3 +454,38 @@ The container is designed to deploy to AWS App Runner, Render, or any container 
 - Portfolio visualization: heatmap renders with correct colors, P&L chart has data points
 - AI chat (mocked): send a message, receive a response, trade execution appears inline
 - SSE resilience: disconnect and verify reconnection
+
+---
+
+## 13. Review: Questions & Clarifications
+
+*Added by doc review. Each item names the section it relates to. Resolve these before the backend/frontend agents start, because several affect the API contract both sides depend on.*
+
+### A. Gaps that will cause bugs or disagreement between agents
+
+1. **API response shapes are not defined (§8).** Endpoints are listed but not their JSON bodies or error formats. Frontend and backend agents will each invent one. *Suggest:* add a short example request/response for each endpoint, plus a standard error shape, e.g. `{"error": "Insufficient cash", "code": "INSUFFICIENT_CASH"}` with HTTP 400.
+2. **LLM trade errors can't be "informed" by the LLM (§9, Auto-Execution).** The LLM writes its `message` *before* the trades run, in a single call, so it cannot know a trade failed. *Suggest:* don't make a second LLM call. Return each action with a status (`{"ticker": "AAPL", "side": "buy", "quantity": 10, "status": "failed", "error": "Insufficient cash"}`) and let the frontend show the failure inline next to the message.
+3. **Removing a watched ticker you still hold (§6, §8).** If a ticker is removed from the watchlist, does the price feed stop? If so, the position has no price and portfolio value breaks. *Suggest:* the market data source tracks the union of watchlist + held positions; removing from the watchlist only hides it from the watchlist panel.
+4. **Adding an unknown or invalid ticker (§8).** The simulator only has seed prices for some tickers, and Massive will reject bad symbols. What happens on `POST /api/watchlist {"ticker": "ZZZZ"}`? *Suggest:* the simulator accepts any 1–5 letter uppercase symbol with a default seed price (e.g. $100); with Massive, reject with 400 if the first poll returns no data. Also define a cap (e.g. max 30 tickers).
+5. **Trading a ticker with no price yet (§8).** A just-added ticker may not be in the price cache for a few seconds (up to 15s on Massive free tier). *Suggest:* reject the trade with a clear error ("No price available yet for X").
+6. **"Daily change %" has no reference point (§10).** The simulator has no previous close. *Suggest:* define it as change since the session's first price (seed price for the simulator, previous close if Massive provides it), and label it accordingly.
+7. **Position math is implied, not stated (§7).** *Suggest:* state explicitly that buys update `avg_cost` as a weighted average, sells leave `avg_cost` unchanged, a position row is deleted when quantity reaches 0, and quantity must be > 0 (decide on max decimal places, e.g. 4).
+8. **"Recent conversation history" is undefined (§9).** *Suggest:* last 20 messages. This keeps prompts short and costs predictable.
+9. **Mock LLM behaviour is undefined (§9, §12).** E2E tests need to know exactly what the mock returns. *Suggest:* specify it, e.g. a message containing "buy" returns a buy of 1 AAPL; anything else returns a plain text reply with no actions.
+10. **Missing `ANTHROPIC_API_KEY` (§5).** It's marked "Required", but should the app refuse to start without it? *Suggest:* the app starts normally; the chat endpoint returns a friendly "AI assistant not configured" message. Only the chat depends on the key.
+11. **Concurrent trades (§7).** A manual trade and an AI trade could run at the same moment and both pass the cash check. *Suggest:* run each trade (check + update cash + update position + insert trade) inside one SQLite transaction.
+
+### B. Inconsistencies to fix
+
+12. **`users_profile` has no `user_id` column (§7),** but the text says "All tables include a `user_id` column". Either reword ("all tables except `users_profile`, whose `id` is the user id") or add the column.
+13. **Docker volume wording conflicts (§11).** It uses a *named* volume (`finally-data:/app/db`) but then says "the `db/` directory in the project root maps to `/app/db`". Those are two different things. Pick one; the named volume is simpler and works on every OS. Also state the database path explicitly (e.g. `/app/db/finally.db`, overridable by a `DB_PATH` env var for tests).
+14. **"Canvas-based ... (Lightweight Charts or Recharts)" (§10).** Recharts is SVG, not canvas. *Suggest:* Lightweight Charts for the price and P&L line charts; Recharts (or a simple custom div layout) only for the treemap, which Lightweight Charts can't draw.
+15. **DB initialization timing (§7):** "on startup (or first request)". Pick one. Startup is simpler and avoids race conditions on the first few concurrent requests.
+
+### C. Open questions
+
+16. **Main chart history (§10):** the backend keeps no price history, so the main chart can also only show data since page load, same as sparklines. Is that acceptable? If not, the backend needs a small in-memory rolling buffer per ticker (e.g. last 10 minutes) and a `GET /api/prices/{ticker}/history` endpoint.
+17. **Trade history is stored but never shown (§7, §10).** The `trades` table is written but no endpoint or UI reads it. Keep it as an audit log only, or add a small "Recent trades" list?
+18. **P&L chart on first launch (§7):** it will be empty for 30 seconds. *Suggest:* record one snapshot on startup so the chart always has a starting point.
+19. **Header total value "updating live" (§10):** should the frontend calculate it from SSE prices × positions (smooth, no extra requests) or re-fetch `/api/portfolio`? Suggest the frontend calculates it, and re-fetches the portfolio only after a trade.
+20. **AI response time and cost (§9):** Claude Opus 5.5 at low effort is quick but not instant. A few seconds is normal, so the loading indicator matters.

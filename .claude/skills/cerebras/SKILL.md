@@ -1,43 +1,78 @@
 ---
-name: cerebras-inference
-description: Use this to write code to call an LLM using LiteLLM and OpenRouter with the Cerebras inference provider
+name: claude-inference
+description: Use this to write code to call an LLM using the Anthropic Python SDK with the Claude Opus 5.5 model and Structured Outputs
 ---
 
-# Calling an LLM via Cerebras
+# Calling an LLM via the Claude API
 
-These instructions allow you write code to call an LLM with Cerebras specified as the inference provider.  
-This method uses LiteLLM and OpenRouter.
+These instructions allow you to write code to call Claude Opus 5.5 directly through the Claude API.
+This method uses the official `anthropic` Python SDK.
 
 ## Setup
 
-The OPENROUTER_API_KEY must be set in the .env file and loaded in as an environment variable.  
+The ANTHROPIC_API_KEY must be set in the .env file and loaded in as an environment variable.
+The SDK reads it automatically, so `Anthropic()` needs no arguments.
 
-The uv project must include litellm and pydantic.
-`uv add litellm pydantic`
+The uv project must include anthropic and pydantic.
+`uv add anthropic pydantic`
 
 ## Code snippets
 
-Use code like these examples in order to use Cerebras.
+Use code like these examples in order to call Claude.
 
 ### Imports and constants
 
 ```python
-from litellm import completion
-MODEL = "openrouter/openai/gpt-oss-120b"
-EXTRA_BODY = {"provider": {"order": ["cerebras"]}}
+from anthropic import Anthropic
+
+client = Anthropic()
+MODEL = "claude-opus-5-5"
+# Opus 5.5 always thinks; "low" effort keeps chat replies fast and cheap
+OUTPUT_CONFIG = {"effort": "low"}
+# If Claude declines a request, the server retries it on a suitable fallback model
+FALLBACK_BETAS = ["server-side-fallback-2026-07-01"]
 ```
 
-### Code to call via Cerebras for a text response
+### Code to call Claude for a text response
 
 ```python
-response = completion(model=MODEL, messages=messages, reasoning_effort="low", extra_body=EXTRA_BODY)
-result = response.choices[0].message.content
+response = client.beta.messages.create(
+    model=MODEL,
+    max_tokens=16000,
+    system=system_prompt,
+    messages=messages,
+    output_config=OUTPUT_CONFIG,
+    betas=FALLBACK_BETAS,
+    fallbacks="default",
+)
+if response.stop_reason == "refusal":
+    result = "Sorry, I can't help with that request."
+else:
+    result = "".join(block.text for block in response.content if block.type == "text")
 ```
 
-### Code to call via Cerebras for a Structured Outputs response
+### Code to call Claude for a Structured Outputs response
 
 ```python
-response = completion(model=MODEL, messages=messages, response_format=MyBaseModelSubclass, reasoning_effort="low", extra_body=EXTRA_BODY)
-result = response.choices[0].message.content
-result_as_object = MyBaseModelSubclass.model_validate_json(result)
+response = client.beta.messages.parse(
+    model=MODEL,
+    max_tokens=16000,
+    system=system_prompt,
+    messages=messages,
+    output_format=MyBaseModelSubclass,
+    output_config=OUTPUT_CONFIG,
+    betas=FALLBACK_BETAS,
+    fallbacks="default",
+)
+if response.stop_reason == "refusal":
+    ...  # handle gracefully: return a polite message, execute no actions
+else:
+    result_as_object = response.parsed_output  # already a MyBaseModelSubclass instance
 ```
+
+## Notes
+
+- The system prompt goes in the top-level `system` argument, not as a message with role "system" at the start of `messages`.
+- `messages` alternate `{"role": "user", ...}` and `{"role": "assistant", ...}`. Do not end with a pre-filled assistant message (Opus 5.5 rejects it).
+- Do not pass `temperature`, `top_p`, `top_k` or `thinking={"type": "disabled"}`: Opus 5.5 rejects them. Use `effort` to control speed.
+- Always check `stop_reason` before reading the content.

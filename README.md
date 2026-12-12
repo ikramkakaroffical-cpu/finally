@@ -1,60 +1,65 @@
 # FinAlly — AI Trading Workstation
 
-A visually stunning AI-powered trading workstation that streams live market data, simulates portfolio trading, and integrates an LLM chat assistant that can analyze positions and execute trades via natural language.
+An AI-powered trading terminal: live streaming prices, a simulated $10,000 portfolio, and a Claude-powered chat assistant that can analyse your positions and place trades for you. Built entirely by coding agents as the capstone project of an agentic AI coding course.
 
-Built entirely by coding agents as a capstone project for an agentic AI coding course.
+## Status
 
-## Features
+| Part | State |
+|---|---|
+| Market data (price simulator, Massive API client, live price stream) | Done |
+| Backend API, database, AI chat | Planned |
+| Frontend (Next.js) | Planned |
+| Docker image and start/stop scripts | Planned |
 
-- **Live price streaming** via SSE with green/red flash animations
-- **Simulated portfolio** — $10k virtual cash, market orders, instant fills
-- **Portfolio visualizations** — heatmap (treemap), P&L chart, positions table
-- **AI chat assistant** — analyzes holdings, suggests and auto-executes trades
-- **Watchlist management** — track tickers manually or via AI
-- **Dark terminal aesthetic** — Bloomberg-inspired, data-dense layout
+The full specification is in [`planning/PLAN.md`](planning/PLAN.md).
 
-## Architecture
+## Features (planned)
 
-Single Docker container serving everything on port 8000:
+- Live prices streamed to the browser, flashing green/red on each change
+- Watchlist with sparkline mini-charts and a larger chart for the selected ticker
+- Buy and sell with fake money: market orders, instant fills, no fees
+- Portfolio heatmap, P&L chart and positions table
+- AI chat (Claude Opus 5.5) that explains your portfolio and executes trades and watchlist changes
+- Dark, data-dense terminal look
 
-- **Frontend**: Next.js (static export) with TypeScript and Tailwind CSS
-- **Backend**: FastAPI (Python/uv) with SSE streaming
-- **Database**: SQLite with lazy initialization
-- **AI**: LiteLLM → OpenRouter (Cerebras inference) with structured outputs
-- **Market data**: Built-in GBM simulator (default) or Massive API (optional)
+## Tech stack
 
-## Quick Start
+- **Backend:** FastAPI (Python 3.12, managed with `uv`), SQLite
+- **Frontend:** Next.js + TypeScript + Tailwind, served as static files by FastAPI
+- **Live data:** Server-Sent Events at `/api/stream/prices`
+- **AI:** Anthropic Python SDK with structured outputs
+- **Market data:** built-in simulator by default; real data from Massive (Polygon.io) if an API key is set
+- **Deployment:** one Docker container on port 8000
+
+## Try the market data demo
+
+Requires [uv](https://docs.astral.sh/uv/).
 
 ```bash
-# Clone and configure
-cp .env.example .env
-# Add your OPENROUTER_API_KEY to .env
-
-# Run with Docker
-docker build -t finally .
-docker run -v finally-data:/app/db -p 8000:8000 --env-file .env finally
-
-# Open http://localhost:8000
+cd backend
+uv sync --extra dev
+uv run market_data_demo.py   # live price simulator in the terminal
+uv run pytest                # run the tests
 ```
 
-## Environment Variables
+## Environment variables
 
-| Variable | Required | Description |
-|---|---|---|
-| `OPENROUTER_API_KEY` | Yes | OpenRouter API key for AI chat |
-| `MASSIVE_API_KEY` | No | Massive (Polygon.io) key for real market data; omit to use simulator |
-| `LLM_MOCK` | No | Set `true` for deterministic mock LLM responses (testing) |
+Create a `.env` file in the project root:
 
-## Project Structure
+```bash
+ANTHROPIC_API_KEY=your-key-here   # needed for the AI chat
+MASSIVE_API_KEY=                  # optional: real market data instead of the simulator
+LLM_MOCK=false                    # true = fake AI replies, for testing
+```
+
+## Project layout
 
 ```
-finally/
-├── frontend/    # Next.js static export
-├── backend/     # FastAPI uv project
-├── planning/    # Project documentation and agent contracts
-├── test/        # Playwright E2E tests
-├── db/          # SQLite volume mount (runtime)
-└── scripts/     # Start/stop helpers
+backend/    FastAPI app (market data lives in app/market/)
+frontend/   Next.js app (planned)
+planning/   Specification and agent docs
+scripts/    Start/stop scripts (planned)
+test/       End-to-end Playwright tests (planned)
 ```
 
 ## License
