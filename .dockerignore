@@ -1,0 +1,42 @@
+# Version control and editor files
+.git
+.github
+.vscode
+.claude
+plugins
+**/.DS_Store
+
+# Secrets - never bake into the image (passed at runtime via --env-file)
+.env
+.env.*
+!.env.example
+
+# Python build/runtime artifacts
+**/__pycache__
+**/*.pyc
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/htmlcov
+**/.coverage
+
+# Node / Next.js artifacts (rebuilt inside the image)
+**/node_modules
+frontend/.next
+frontend/out
+frontend/coverage
+
+# Runtime database files
+db/*.db
+db/*.db-*
+**/*.db
+**/*.sqlite3
+
+# Tests, docs and scripts not needed in the image
+test
+planning
+scripts
+**/test-results
+**/playwright-report
+**/blob-report

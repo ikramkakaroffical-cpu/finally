@@ -1,0 +1,50 @@
+# E2E test stack: the FinAlly app (fresh DB every run) + a Playwright runner.
+# Run from the test/ folder:
+#   docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from playwright
+#   docker compose -f docker-compose.test.yml down -v
+services:
+  # NOT named "app": Chrome forces https for any host ending in .app (HSTS preload),
+  # so http://app:8000 fails with ERR_SSL_PROTOCOL_ERROR in the browser tests.
+  finally-app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      LLM_MOCK: "true"
+      MASSIVE_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      DB_PATH: /app/db/finally.db
+    # tmpfs = a throwaway in-memory folder, so every run starts with a fresh database
+    tmpfs:
+      - /app/db
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health', timeout=3).status == 200 else 1)"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  playwright:
+    # Keep this tag in step with @playwright/test in package.json
+    image: mcr.microsoft.com/playwright:v1.66.0-noble
+    depends_on:
+      finally-app:
+        condition: service_healthy
+    working_dir: /work
+    environment:
+      BASE_URL: http://finally-app:8000
+      CI: "true"
+      PW_OUTPUT_DIR: test-results-docker
+      PW_REPORT_DIR: playwright-report-docker
+    volumes:
+      - ./:/work
+      - /work/node_modules # keep the host's node_modules out of the container
+    ipc: host
+    command: >
+      bash -c "
+        until curl -sf http://finally-app:8000/api/health > /dev/null; do echo 'waiting for app...'; sleep 1; done &&
+        npm install --no-audit --no-fund &&
+        npx playwright test
+      "

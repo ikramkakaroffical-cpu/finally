@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+  background-color: #0d1117;
+  color: #d6dde6;
+}
+
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Price flash: class is applied for ~500ms, background fades back out via transition. */
+.price-cell {
+  transition: background-color 500ms ease-out, color 500ms ease-out;
+}
+.flash-up {
+  background-color: rgba(38, 166, 154, 0.35);
+  transition: none;
+}
+.flash-down {
+  background-color: rgba(239, 83, 80, 0.35);
+  transition: none;
+}
+
+.panel {
+  @apply bg-terminal-panel border border-terminal-border rounded-sm flex flex-col min-h-0;
+}
+.panel-title {
+  @apply px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-terminal-muted border-b border-terminal-border flex items-center justify-between gap-2;
+}
+.input {
+  @apply bg-terminal-bg border border-terminal-border rounded-sm px-2 py-1 font-mono text-terminal-text placeholder:text-terminal-muted focus:outline-none focus:border-primary;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: #2a3340;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
